@@ -45,11 +45,19 @@ struct ProblemsView: View {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Menu {
                         Button { filterDifficulty = nil } label: {
-                            Label("All", systemImage: filterDifficulty == nil ? "checkmark" : "")
+                            if filterDifficulty == nil {
+                                Label("All", systemImage: "checkmark")
+                            } else {
+                                Text("All")
+                            }
                         }
                         ForEach(Difficulty.allCases) { diff in
                             Button { filterDifficulty = diff } label: {
-                                Label(diff.rawValue, systemImage: filterDifficulty == diff ? "checkmark" : "")
+                                if filterDifficulty == diff {
+                                    Label(diff.rawValue, systemImage: "checkmark")
+                                } else {
+                                    Text(diff.rawValue)
+                                }
                             }
                         }
                     } label: {

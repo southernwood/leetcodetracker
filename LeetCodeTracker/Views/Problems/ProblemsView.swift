@@ -1,18 +1,18 @@
 import SwiftUI
 
 struct ProblemsView: View {
-    @EnvironmentObject var store: ProblemStore
+    @StateObject private var vm = RemoteProblemsViewModel()
     @State private var showingAddProblem = false
     @State private var searchText = ""
     @State private var filterDifficulty: Difficulty? = nil
 
-    var filteredProblems: [Problem] {
-        store.problems.filter { problem in
+    var filteredProblems: [LoggedProblem] {
+        vm.problems.filter { problem in
             let matchesSearch = searchText.isEmpty
                 || problem.title.localizedCaseInsensitiveContains(searchText)
-                || problem.number.contains(searchText)
+                || problem.frontendId.contains(searchText)
                 || problem.tags.joined(separator: " ").localizedCaseInsensitiveContains(searchText)
-            let matchesDifficulty = filterDifficulty == nil || problem.difficulty == filterDifficulty
+            let matchesDifficulty = filterDifficulty == nil || problem.difficultyEnum == filterDifficulty
             return matchesSearch && matchesDifficulty
         }
     }
@@ -20,51 +20,21 @@ struct ProblemsView: View {
     var body: some View {
         NavigationStack {
             Group {
-                if store.problems.isEmpty {
+                if vm.isLoading {
+                    ProgressView("Loading...")
+                } else if let error = vm.errorMessage {
+                    errorState(message: error)
+                } else if vm.problems.isEmpty {
                     emptyState
                 } else {
-                    List {
-                        ForEach(filteredProblems) { problem in
-                            NavigationLink {
-                                ProblemDetailView(problemID: problem.id)
-                            } label: {
-                                ProblemRowView(problem: problem)
-                            }
-                        }
-                        .onDelete { offsets in
-                            let ids = Set(offsets.map { filteredProblems[$0].id })
-                            store.delete(ids: ids)
-                        }
-                    }
-                    .listStyle(.insetGrouped)
+                    list
                 }
             }
+            .navigationTitle("Problems (\(vm.problems.count))")
             .searchable(text: $searchText, prompt: "Search by title, number, or tag")
-            .navigationTitle("Problems (\(store.problems.count))")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    Menu {
-                        Button { filterDifficulty = nil } label: {
-                            if filterDifficulty == nil {
-                                Label("All", systemImage: "checkmark")
-                            } else {
-                                Text("All")
-                            }
-                        }
-                        ForEach(Difficulty.allCases) { diff in
-                            Button { filterDifficulty = diff } label: {
-                                if filterDifficulty == diff {
-                                    Label(diff.rawValue, systemImage: "checkmark")
-                                } else {
-                                    Text(diff.rawValue)
-                                }
-                            }
-                        }
-                    } label: {
-                        Image(systemName: filterDifficulty == nil
-                              ? "line.3.horizontal.decrease.circle"
-                              : "line.3.horizontal.decrease.circle.fill")
-                    }
+                    filterMenu
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showingAddProblem = true } label: {
@@ -75,6 +45,36 @@ struct ProblemsView: View {
             .sheet(isPresented: $showingAddProblem) {
                 AddEditProblemView(mode: .add)
             }
+            .task { await vm.load() }
+            .refreshable { await vm.load() }
+        }
+    }
+
+    // MARK: - Subviews
+
+    private var list: some View {
+        List(filteredProblems) { problem in
+            ProblemRowView(problem: problem)
+        }
+        .listStyle(.insetGrouped)
+    }
+
+    private var filterMenu: some View {
+        Menu {
+            Button { filterDifficulty = nil } label: {
+                if filterDifficulty == nil { Label("All", systemImage: "checkmark") }
+                else { Text("All") }
+            }
+            ForEach(Difficulty.allCases) { diff in
+                Button { filterDifficulty = diff } label: {
+                    if filterDifficulty == diff { Label(diff.rawValue, systemImage: "checkmark") }
+                    else { Text(diff.rawValue) }
+                }
+            }
+        } label: {
+            Image(systemName: filterDifficulty == nil
+                  ? "line.3.horizontal.decrease.circle"
+                  : "line.3.horizontal.decrease.circle.fill")
         }
     }
 
@@ -85,10 +85,26 @@ struct ProblemsView: View {
                 .foregroundColor(.secondary)
             Text("No Problems Yet")
                 .font(.title2).fontWeight(.semibold)
-            Text("Tap + to add your first LeetCode problem.")
+            Text("Tap + to log your first problem.")
+                .foregroundColor(.secondary)
+            Button("Add Problem") { showingAddProblem = true }
+                .buttonStyle(.borderedProminent)
+        }
+        .padding()
+    }
+
+    private func errorState(message: String) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 50))
+                .foregroundColor(.orange)
+            Text("Could not load problems")
+                .font(.title3).fontWeight(.semibold)
+            Text(message)
+                .font(.caption)
                 .foregroundColor(.secondary)
                 .multilineTextAlignment(.center)
-            Button("Add Problem") { showingAddProblem = true }
+            Button("Retry") { Task { await vm.load() } }
                 .buttonStyle(.borderedProminent)
         }
         .padding()

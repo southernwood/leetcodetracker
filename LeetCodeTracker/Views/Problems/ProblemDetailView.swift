@@ -58,6 +58,21 @@ struct ProblemDetailView: View {
                 }
             }
 
+            if let outcome = problem.outcome {
+                Section("Outcome") {
+                    Label(outcome.rawValue, systemImage: outcome.icon)
+                        .foregroundColor(outcome.color)
+                        .fontWeight(.medium)
+                }
+            }
+
+            if let source = problem.source {
+                Section("Source") {
+                    Label(source.rawValue, systemImage: source.icon)
+                        .foregroundColor(.secondary)
+                }
+            }
+
             if !problem.tags.isEmpty {
                 Section("Tags") {
                     TagsScrollView(tags: problem.tags)
@@ -66,7 +81,7 @@ struct ProblemDetailView: View {
             }
 
             if !problem.comment.isEmpty {
-                Section("Notes") {
+                Section("Comments") {
                     Text(problem.comment)
                 }
             }

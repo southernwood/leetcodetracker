@@ -74,6 +74,8 @@ struct AddLogView: View {
             }
             .navigationTitle("Add Attempt")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(hex: "#FFD6E4"), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Cancel") { dismiss() }

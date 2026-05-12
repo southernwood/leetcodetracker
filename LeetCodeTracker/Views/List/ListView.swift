@@ -2,7 +2,7 @@ import SwiftUI
 
 struct ListView: View {
     @StateObject private var vm = RemoteProblemsViewModel()
-    @State private var showingAddProblem = false
+    let network = NetworkMonitor.shared
     @State private var searchText = ""
     @State private var filterDifficulty: Difficulty? = nil
     @State private var filterSource: ProblemSource? = nil
@@ -35,21 +35,16 @@ struct ListView: View {
                 }
             }
             .navigationTitle(listTitle)
+            .navigationBarTitleDisplayMode(.inline)
             .searchable(text: $searchText, prompt: "Search by title, number, or tag")
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) { filterMenu }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button { showingAddProblem = true } label: {
-                        Image(systemName: "plus")
-                    }
-                }
-            }
-            .sheet(isPresented: $showingAddProblem) {
-                AddEditProblemView(mode: .add)
-                    .onDisappear { Task { await vm.load() } }
             }
             .onAppear { vm.load() }
             .refreshable { await vm.loadAsync() }
+            .onReceive(NotificationCenter.default.publisher(for: .problemAdded)) { _ in
+                vm.load()
+            }
         }
     }
 
@@ -66,26 +61,42 @@ struct ListView: View {
     // MARK: - List
 
     private var list: some View {
-        List(filteredProblems) { problem in
-            NavigationLink {
-                ProblemHistoryView(
-                    problemId: problem.frontendId,
-                    title: problem.title,
-                    difficulty: problem.difficulty,
-                    tags: problem.tags
-                )
-            } label: {
-                ProblemRowView(problem: problem)
+        List {
+            if vm.isOffline {
+                HStack { Spacer(); OfflineBanner(); Spacer() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            ForEach(filteredProblems) { problem in
+                ZStack {
+                    NavigationLink {
+                        ProblemHistoryView(
+                            problemId: problem.frontendId,
+                            title: problem.title,
+                            difficulty: problem.difficulty,
+                            tags: problem.tags
+                        )
+                    } label: { EmptyView() }
+                        .opacity(0)
+
+                    ProblemRowView(problem: problem)
+                        .padding(12)
+                        .background(Theme.muted, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Image("bg-pattern").resizable(resizingMode: .tile).ignoresSafeArea())
     }
 
     // MARK: - Filter menu
 
     private var filterMenu: some View {
         Menu {
-            // Difficulty
             Section("Difficulty") {
                 Button { filterDifficulty = nil } label: {
                     if filterDifficulty == nil { Label("All", systemImage: "checkmark") }
@@ -98,8 +109,6 @@ struct ListView: View {
                     }
                 }
             }
-
-            // Source
             Section("Source") {
                 Button { filterSource = nil } label: {
                     if filterSource == nil { Label("All", systemImage: "checkmark") }
@@ -107,33 +116,42 @@ struct ListView: View {
                 }
                 ForEach(ProblemSource.allCases) { source in
                     Button { filterSource = source } label: {
-                        if filterSource == source { Label(source.rawValue, systemImage: "checkmark") }
-                        else { Label(source.rawValue, systemImage: source.icon) }
+                        if filterSource == source {
+                            Label(source.rawValue, systemImage: "checkmark")
+                        } else {
+                            Label {
+                                Text(source.rawValue)
+                            } icon: {
+                                Image(source.icon)
+                                    .resizable()
+                                    .scaledToFit()
+                                    .frame(width: 20, height: 20)
+                            }
+                        }
                     }
                 }
             }
         } label: {
-            Image(systemName: isFiltered
-                  ? "line.3.horizontal.decrease.circle.fill"
-                  : "line.3.horizontal.decrease.circle")
+            Image("filter-icon")
+                .resizable().scaledToFit()
+                .frame(width: 48, height: 48)
+                .opacity(isFiltered ? 1.0 : 0.6)
+                .shadow(color: .black.opacity(0.25), radius: 3, x: 0, y: 2)
         }
     }
 
     // MARK: - Empty / Error states
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 60))
-                .foregroundColor(.secondary)
-            Text("No Problems Yet")
-                .font(.title2).fontWeight(.semibold)
-            Text("Tap + to log your first problem.")
-                .foregroundColor(.secondary)
-            Button("Add Problem") { showingAddProblem = true }
-                .buttonStyle(.borderedProminent)
+        ZStack {
+            Image("bg-pattern")
+                .resizable(resizingMode: .tile)
+                .ignoresSafeArea()
+            Image("empty-state")
+                .resizable()
+                .scaledToFit()
+                .padding(32)
         }
-        .padding()
     }
 
     private func errorState(message: String) -> some View {

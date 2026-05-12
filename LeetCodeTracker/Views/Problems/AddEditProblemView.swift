@@ -71,6 +71,8 @@ struct AddEditProblemView: View {
             }
             .navigationTitle(isEditing ? "Edit Problem" : "Add Problem")
             .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(Color(hex: "#FFD6E4"), for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     Button("Cancel") { dismiss() }
@@ -259,8 +261,12 @@ struct AddEditProblemView: View {
         do {
             let result = try await LeetCodeAPIService.fetchProblem(frontendId: id)
             title = result.title
-            if let diff = result.difficulty.flatMap({ Difficulty(rawValue: $0) }) {
-                difficulty = diff
+            print("Fetched difficulty raw: \(result.difficulty ?? "nil")")
+            if let raw = result.difficulty?
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .capitalized,
+                let diff = Difficulty(rawValue: raw) {
+                    difficulty = diff
             }
             if let fetched = result.topicTags, !fetched.isEmpty {
                 tags = fetched.map(\.name)
@@ -381,7 +387,10 @@ struct OutcomeButton: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 5) {
-                Image(systemName: outcome.icon)
+                Image(outcome.icon)
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 18, height: 18)
                 Text(outcome.rawValue)
                     .fontWeight(.medium)
             }

@@ -60,16 +60,28 @@ struct ProblemDetailView: View {
 
             if let outcome = problem.outcome {
                 Section("Outcome") {
-                    Label(outcome.rawValue, systemImage: outcome.icon)
-                        .foregroundColor(outcome.color)
-                        .fontWeight(.medium)
+                    Label {
+                        Text(outcome.rawValue)
+                            .foregroundColor(outcome.color)
+                            .fontWeight(.medium)
+                    } icon: {
+                        Image(outcome.icon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 18, height: 18)
+                    }
                 }
             }
 
             if let source = problem.source {
                 Section("Source") {
-                    Label(source.rawValue, systemImage: source.icon)
-                        .foregroundColor(.secondary)
+                    Label {
+                        Text(source.rawValue).foregroundColor(.secondary)
+                    } icon: {
+                        Image(source.icon)
+                            .resizable().scaledToFit()
+                            .frame(width: 32, height: 32)
+                    }
                 }
             }
 

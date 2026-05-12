@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ReviewView: View {
     @StateObject private var vm = ReviewViewModel()
+    let network = NetworkMonitor.shared
 
     var body: some View {
         NavigationStack {
@@ -17,14 +18,8 @@ struct ReviewView: View {
                 }
             }
             .navigationTitle("Review")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if !vm.problems.isEmpty {
-                        Text("\(vm.problems.count) due")
-                            .font(.caption)
-                            .foregroundColor(.secondary)
-                    }
-                }
             }
             .onAppear { vm.load() }
             .refreshable { await vm.loadAsync() }
@@ -32,19 +27,36 @@ struct ReviewView: View {
     }
 
     private var list: some View {
-        List(vm.problems) { problem in
-            NavigationLink {
-                ProblemHistoryView(
-                    problemId: problem.problemId,
-                    title: problem.title,
-                    difficulty: problem.difficulty,
-                    tags: problem.tags
-                )
-            } label: {
-                ReviewRowView(problem: problem, vm: vm)
+        List {
+            if vm.isOffline {
+                HStack { Spacer(); OfflineBanner(); Spacer() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
+            ForEach(vm.problems) { problem in
+            ZStack {
+                NavigationLink {
+                    ProblemHistoryView(
+                        problemId: problem.problemId,
+                        title: problem.title,
+                        difficulty: problem.difficulty,
+                        tags: problem.tags
+                    )
+                } label: { EmptyView() }
+                    .opacity(0)
+
+                ReviewRowView(problem: problem, vm: vm, isOffline: vm.isOffline || !network.isConnected)
+                    .padding(12)
+                    .background(Theme.muted, in: RoundedRectangle(cornerRadius: 14))
+            }
+            .listRowBackground(Color.clear)
+            .listRowSeparator(.hidden)
+            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Image("bg-pattern").resizable(resizingMode: .tile).ignoresSafeArea())
     }
 
     private var allCaughtUp: some View {

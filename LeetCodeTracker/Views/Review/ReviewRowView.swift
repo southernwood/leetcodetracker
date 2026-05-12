@@ -3,6 +3,7 @@ import SwiftUI
 struct ReviewRowView: View {
     let problem: ReviewProblem
     @ObservedObject var vm: ReviewViewModel
+    var isOffline: Bool = false
     @State private var showSkipSheet = false
     @State private var showLogSheet = false
 
@@ -30,45 +31,39 @@ struct ReviewRowView: View {
                 }
             }
 
-            // Mastery bar
-            MasteryBar(mastery: problem.mastery)
+            DashedDivider()
 
-            // Last attempt info
-            HStack {
+            // Bottom row: grade + outcome + time | actions
+            HStack(alignment: .center, spacing: 8) {
+                GradeBadge(mastery: problem.mastery)
                 if let outcome = problem.outcomeEnum {
-                    Label(outcome.rawValue, systemImage: outcome.icon)
-                        .font(.caption).fontWeight(.medium)
-                        .foregroundColor(outcome.color)
+                    Image(outcome.icon)
+                        .resizable().scaledToFit()
+                        .frame(width: 32, height: 32)
                 }
-                Spacer()
                 Text(lastAttemptText)
                     .font(.caption).foregroundColor(.secondary)
-            }
-
-            // Log + Skip buttons
-            HStack(spacing: 10) {
-                Button {
-                    showLogSheet = true
-                } label: {
-                    Label("Log", systemImage: "checkmark.circle.fill")
-                        .frame(maxWidth: .infinity)
+                Spacer()
+                Button { showLogSheet = true } label: {
+                    Image("log-icon")
+                        .resizable().scaledToFit()
+                        .frame(width: 40, height: 40)
+                        .opacity(isOffline ? 0.4 : 1)
                 }
-                .buttonStyle(.bordered)
-                .tint(.blue)
-                .controlSize(.small)
+                .buttonStyle(.plain)
+                .disabled(isOffline)
 
-                Button {
-                    showSkipSheet = true
-                } label: {
-                    Label("Skip", systemImage: "forward.fill")
-                        .frame(maxWidth: .infinity)
+                Button { showSkipSheet = true } label: {
+                    Image("skip-icon")
+                        .resizable().scaledToFit()
+                        .frame(width: 40, height: 40)
+                        .opacity(isOffline ? 0.4 : 1)
                 }
-                .buttonStyle(.bordered)
-                .tint(.secondary)
-                .controlSize(.small)
+                .buttonStyle(.plain)
+                .disabled(isOffline)
             }
         }
-        .padding(.vertical, 6)
+        .padding(.vertical, 2)
         .confirmationDialog("How did it go?", isPresented: $showLogSheet, titleVisibility: .visible) {
             ForEach(Outcome.allCases) { outcome in
                 Button(outcome.rawValue) {

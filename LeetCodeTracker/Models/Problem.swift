@@ -37,9 +37,9 @@ enum Outcome: String, Codable, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .good:   return "checkmark.circle.fill"
-        case .fair:   return "minus.circle.fill"
-        case .failed: return "xmark.circle.fill"
+        case .good:   return "good-icon"
+        case .fair:   return "fair-icon"
+        case .failed: return "failed-icon"
         }
     }
 }
@@ -56,10 +56,10 @@ enum ProblemSource: String, Codable, CaseIterable, Identifiable {
 
     var icon: String {
         switch self {
-        case .review:         return "clock.arrow.circlepath"
-        case .studyPlan:      return "list.bullet.clipboard"
-        case .dailyChallenge: return "calendar"
-        case .random:         return "shuffle"
+        case .review:         return "source-review-icon"
+        case .studyPlan:      return "source-studyplan-icon"
+        case .dailyChallenge: return "source-challenge-icon"
+        case .random:         return "source-random-icon"
         }
     }
 

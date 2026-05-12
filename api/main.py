@@ -8,31 +8,43 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any
 
+import os
+
 import psycopg2
 import psycopg2.extras
+from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from pydantic import BaseModel
+
+load_dotenv()
 
 # ---------------------------------------------------------------------------
 # DB config
 # ---------------------------------------------------------------------------
 
-DB_CONFIG = {
-    "host": "localhost",
-    "database": "leetcode",
-    "user": "admin",
-    "password": "admin123",
-    "port": 5433,
-}
+DB_URL = os.environ["DATABASE_URL"]
 
 conn: psycopg2.extensions.connection | None = None
 
 
 def get_conn() -> psycopg2.extensions.connection:
-    """Return the shared connection, reconnecting if it dropped."""
+    """Return a live connection, reconnecting if the server dropped it."""
     global conn
-    if conn is None or conn.closed:
-        conn = psycopg2.connect(**DB_CONFIG)
+    try:
+        if conn is None or conn.closed:
+            raise psycopg2.OperationalError("no connection")
+        # Ping — catches silent server-side kills (e.g. Neon idle timeout)
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.close()
+        conn.rollback()   # reset any lingering transaction state
+    except (psycopg2.OperationalError, psycopg2.InterfaceError):
+        try:
+            if conn and not conn.closed:
+                conn.close()
+        except Exception:
+            pass
+        conn = psycopg2.connect(DB_URL)
     return conn
 
 
@@ -210,7 +222,7 @@ def get_user_problems(user_id: str):
         results.append({
             "frontend_id":   row["frontend_id"],
             "title":         row["title"],
-            "difficulty":    row["difficulty"],
+            "difficulty":    row["difficulty"].title() if row["difficulty"] else None,
             "topic_tags":    row["topic_tags"],
             "last_outcome":  row["last_outcome"],
             "last_source":   row["last_source"],
@@ -313,12 +325,18 @@ def delete_log(log_id: int):
 
 
 # ---------------------------------------------------------------------------
-# Review — mastery calculation
+# Review — mastery + priority calculation
 # ---------------------------------------------------------------------------
 
-HALF_LIFE_DAYS   = 30
-OUTCOME_SCORES   = {"Good": 1.0, "Fair": 0.5, "Failed": 0.0}
-MASTERY_THRESHOLD = 0.7
+HALF_LIFE_DAYS        = 30    # mastery decay half-life
+OUTCOME_SCORES        = {"Good": 1.0, "Fair": 0.5, "Failed": 0.0}
+MASTERY_THRESHOLD     = 0.7
+
+# Priority weights (must sum to 1.0)
+W_MASTERY       = 0.50   # low mastery → higher priority
+W_RECENCY       = 0.25   # recently first-attempted → higher priority
+W_FIRST_FAILED  = 0.25   # first attempt was Failed → boost priority
+RECENCY_HALFLIFE = 14    # days — new problems retain recency bonus for ~2 weeks
 
 
 def parse_ts(value) -> datetime:
@@ -326,7 +344,6 @@ def parse_ts(value) -> datetime:
     if isinstance(value, datetime):
         ts = value
     else:
-        # json_agg serialises timestamps as strings like "2025-03-01T12:34:56"
         ts = datetime.fromisoformat(str(value))
     if ts.tzinfo is None:
         ts = ts.replace(tzinfo=timezone.utc)
@@ -347,9 +364,41 @@ def compute_mastery(attempts: list[dict]) -> float:
     return min(1.0, weighted_sum / total_weight) if total_weight else 0.0
 
 
+def compute_priority(mastery: float, attempts: list[dict]) -> float:
+    """
+    Composite priority score (higher = show first in review queue).
+
+    Three factors:
+      1. Low mastery           — weight 0.50
+      2. Recently first added  — weight 0.25 (decays with 14-day half-life)
+      3. First attempt Failed  — weight 0.25 (one-time binary boost)
+    """
+    if not attempts:
+        return 0.0
+    now = datetime.now(timezone.utc)
+
+    # Find the earliest (first) attempt
+    first = min(attempts, key=lambda a: parse_ts(a["logged_at"]))
+
+    # Factor 1: mastery — lower mastery → higher score
+    mastery_score = (1.0 - mastery) * W_MASTERY
+
+    # Factors 2 + 3 only apply when the first attempt was Failed.
+    # A problem passed or rated Fair on first try doesn't need the recency boost.
+    if first["outcome"] == "Failed":
+        days_since_first = (now - parse_ts(first["logged_at"])).total_seconds() / 86400
+        recency_score    = math.exp(-days_since_first * math.log(2) / RECENCY_HALFLIFE) * W_RECENCY
+        first_failed_score = W_FIRST_FAILED
+    else:
+        recency_score      = 0.0
+        first_failed_score = 0.0
+
+    return mastery_score + recency_score + first_failed_score
+
+
 @app.get("/review/{user_id}")
 def get_review(user_id: str):
-    """Return up to 5 problems with mastery < threshold, lowest mastery first."""
+    """Return problems with mastery < threshold, sorted by composite priority."""
     cur = get_conn().cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     cur.execute(
         """
@@ -360,12 +409,12 @@ def get_review(user_id: str):
             p.topic_tags,
             json_agg(
                 json_build_object('outcome', pl.outcome, 'logged_at', pl.logged_at)
-                ORDER BY pl.logged_at DESC
+                ORDER BY pl.logged_at ASC
             ) AS attempts,
-            MAX(pl.logged_at)::text  AS last_attempt,
+            MAX(pl.logged_at)::text AS last_attempt,
             (SELECT outcome FROM problem_logs pl2
              WHERE pl2.user_id = pl.user_id AND pl2.problem_id = pl.problem_id
-             ORDER BY logged_at DESC LIMIT 1)  AS last_outcome
+             ORDER BY logged_at DESC LIMIT 1) AS last_outcome
         FROM problem_logs pl
         JOIN leetcode_problems_raw p ON p.frontend_id = pl.problem_id
         LEFT JOIN problem_review_config prc
@@ -382,24 +431,38 @@ def get_review(user_id: str):
 
     results = []
     for row in rows:
-        mastery = compute_mastery(row["attempts"])
+        attempts = row["attempts"]
+
+        # Skip problems where every attempt has been Good — consistently mastered, no need to review
+        if all(a["outcome"] == "Good" for a in attempts):
+            continue
+
+        mastery = compute_mastery(attempts)
         if mastery < MASTERY_THRESHOLD:
+            priority = compute_priority(mastery, attempts)
             results.append({
                 "problem_id":   row["problem_id"],
                 "title":        row["title"],
-                "difficulty":   row["difficulty"],
+                "difficulty":   row["difficulty"].title() if row["difficulty"] else None,
                 "topic_tags":   row["topic_tags"],
                 "mastery":      round(mastery, 3),
                 "last_outcome": row["last_outcome"],
                 "last_attempt": row["last_attempt"],
+                "_priority":    priority,
             })
 
-    results.sort(key=lambda r: r["mastery"])
+    # Highest priority first
+    results.sort(key=lambda r: r["_priority"], reverse=True)
+
+    # Strip internal field before returning
+    for r in results:
+        r.pop("_priority")
+
     return results[:5]
 
 
 class SkipRequest(BaseModel):
-    duration: str   # "7days" | "1month" | "forever"
+    duration: str   # "7days" | "1month" | "3months" | "6months" | "forever"
 
 
 @app.put("/review/{user_id}/{problem_id}/skip", status_code=200)
@@ -409,10 +472,14 @@ def skip_problem(user_id: str, problem_id: str, req: SkipRequest):
         skip_until, skip_forever = "NOW() + INTERVAL '7 days'", False
     elif req.duration == "1month":
         skip_until, skip_forever = "NOW() + INTERVAL '1 month'", False
+    elif req.duration == "3months":
+        skip_until, skip_forever = "NOW() + INTERVAL '3 months'", False
+    elif req.duration == "6months":
+        skip_until, skip_forever = "NOW() + INTERVAL '6 months'", False
     elif req.duration == "forever":
         skip_until, skip_forever = None, True
     else:
-        raise HTTPException(status_code=422, detail="duration must be 7days | 1month | forever")
+        raise HTTPException(status_code=422, detail="duration must be 7days | 1month | 3months | 6months | forever")
 
     c = get_conn()
     cur = c.cursor()
@@ -464,21 +531,56 @@ def unskip_problem(user_id: str, problem_id: str):
 
 @app.get("/favorites/{user_id}")
 def get_favorites(user_id: str):
-    """All favorited problems for a user, most recently added first."""
+    """All favorited problems for a user with mastery stats, most recently added first."""
     cur = get_conn().cursor(cursor_factory=psycopg2.extras.RealDictCursor)
     cur.execute(
         """
-        SELECT p.frontend_id AS problem_id, p.title, p.difficulty, p.topic_tags
-        FROM   problem_favorites pf
-        JOIN   leetcode_problems_raw p ON p.frontend_id = pf.problem_id
-        WHERE  pf.user_id = %s
-        ORDER  BY pf.created_at DESC
+        SELECT
+            p.frontend_id,
+            p.title,
+            p.difficulty,
+            p.topic_tags,
+            MAX(CASE WHEN pl.rn = 1 THEN pl.outcome END) AS last_outcome,
+            MAX(CASE WHEN pl.rn = 1 THEN pl.source  END) AS last_source,
+            MAX(pl.logged_at)::text                       AS last_attempt,
+            COUNT(pl.id)                                  AS attempt_count,
+            json_agg(
+                json_build_object('outcome', pl.outcome, 'logged_at', pl.logged_at)
+                ORDER BY pl.logged_at DESC
+            ) FILTER (WHERE pl.id IS NOT NULL)            AS attempts
+        FROM problem_favorites pf
+        JOIN leetcode_problems_raw p ON p.frontend_id = pf.problem_id
+        LEFT JOIN (
+            SELECT *,
+                ROW_NUMBER() OVER (PARTITION BY problem_id ORDER BY logged_at DESC) AS rn
+            FROM problem_logs
+            WHERE user_id = %s
+        ) pl ON pl.problem_id = p.frontend_id
+        WHERE pf.user_id = %s
+        GROUP BY p.frontend_id, p.title, p.difficulty, p.topic_tags, pf.created_at
+        ORDER BY pf.created_at DESC
         """,
-        (user_id,),
+        (user_id, user_id),
     )
     rows = cur.fetchall()
     cur.close()
-    return [dict(r) for r in rows]
+
+    results = []
+    for row in rows:
+        attempts = row["attempts"] or []
+        mastery = compute_mastery(attempts) if attempts else 0.0
+        results.append({
+            "frontend_id":   row["frontend_id"],
+            "title":         row["title"],
+            "difficulty":    row["difficulty"].title() if row["difficulty"] else None,
+            "topic_tags":    row["topic_tags"],
+            "last_outcome":  row["last_outcome"] or "",
+            "last_source":   row["last_source"],
+            "last_attempt":  row["last_attempt"] or "",
+            "attempt_count": row["attempt_count"],
+            "mastery":       round(mastery, 3),
+        })
+    return results
 
 
 @app.get("/favorites/{user_id}/{problem_id}")

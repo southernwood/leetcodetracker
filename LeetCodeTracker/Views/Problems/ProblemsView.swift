@@ -38,7 +38,9 @@ struct ProblemsView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button { showingAddProblem = true } label: {
-                        Image(systemName: "plus")
+                        Image("plus-icon")
+                            .resizable().scaledToFit()
+                            .frame(width: 48, height: 48)
                     }
                 }
             }
@@ -72,25 +74,24 @@ struct ProblemsView: View {
                 }
             }
         } label: {
-            Image(systemName: filterDifficulty == nil
-                  ? "line.3.horizontal.decrease.circle"
-                  : "line.3.horizontal.decrease.circle.fill")
+            Image("filter-icon")
+                .resizable().scaledToFit()
+                .frame(width: 48, height: 48)
+                .opacity(filterDifficulty == nil ? 0.6 : 1.0)
+                .shadow(color: .black.opacity(0.25), radius: 3, x: 0, y: 2)
         }
     }
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "doc.text.magnifyingglass")
-                .font(.system(size: 60))
-                .foregroundColor(.secondary)
-            Text("No Problems Yet")
-                .font(.title2).fontWeight(.semibold)
-            Text("Tap + to log your first problem.")
-                .foregroundColor(.secondary)
-            Button("Add Problem") { showingAddProblem = true }
-                .buttonStyle(.borderedProminent)
+        ZStack {
+            Image("bg-pattern")
+                .resizable(resizingMode: .tile)
+                .ignoresSafeArea()
+            Image("empty-state")
+                .resizable()
+                .scaledToFit()
+                .padding(32)
         }
-        .padding()
     }
 
     private func errorState(message: String) -> some View {

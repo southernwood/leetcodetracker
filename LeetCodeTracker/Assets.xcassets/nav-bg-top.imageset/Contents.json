@@ -1,0 +1,23 @@
+{
+  "images": [
+    {
+      "filename": "nav-bg-top.png",
+      "idiom": "universal",
+      "scale": "1x"
+    },
+    {
+      "filename": "nav-bg-top@2x.png",
+      "idiom": "universal",
+      "scale": "2x"
+    },
+    {
+      "filename": "nav-bg-top@3x.png",
+      "idiom": "universal",
+      "scale": "3x"
+    }
+  ],
+  "info": {
+    "author": "xcode",
+    "version": 1
+  }
+}

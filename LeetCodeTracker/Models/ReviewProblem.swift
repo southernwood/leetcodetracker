@@ -1,30 +1,36 @@
 import Foundation
 
 enum SkipDuration: String, CaseIterable, Identifiable {
-    case sevenDays = "7days"
-    case oneMonth  = "1month"
-    case forever   = "forever"
+    case sevenDays   = "7days"
+    case oneMonth    = "1month"
+    case threeMonths = "3months"
+    case sixMonths   = "6months"
+    case forever     = "forever"
 
     var id: String { rawValue }
 
     var label: String {
         switch self {
-        case .sevenDays: return "Skip 7 Days"
-        case .oneMonth:  return "Skip 1 Month"
-        case .forever:   return "Skip Forever"
+        case .sevenDays:   return "Skip 7 Days"
+        case .oneMonth:    return "Skip 1 Month"
+        case .threeMonths: return "Skip 3 Months"
+        case .sixMonths:   return "Skip 6 Months"
+        case .forever:     return "Skip Forever"
         }
     }
 
     var icon: String {
         switch self {
-        case .sevenDays: return "calendar.badge.clock"
-        case .oneMonth:  return "calendar"
-        case .forever:   return "nosign"
+        case .sevenDays:   return "calendar.badge.clock"
+        case .oneMonth:    return "calendar"
+        case .threeMonths: return "calendar"
+        case .sixMonths:   return "calendar"
+        case .forever:     return "nosign"
         }
     }
 }
 
-struct ReviewProblem: Identifiable, Decodable {
+struct ReviewProblem: Identifiable, Codable {
     let problemId: String
     let title: String
     let difficulty: String?
@@ -33,7 +39,7 @@ struct ReviewProblem: Identifiable, Decodable {
     let lastOutcome: String
     let lastAttempt: String
 
-    struct TopicTag: Decodable { let name: String }
+    struct TopicTag: Codable { let name: String }
 
     enum CodingKeys: String, CodingKey {
         case problemId   = "problem_id"

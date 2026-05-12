@@ -48,7 +48,11 @@ struct LeetCodeAPIProblem: Decodable {
 // MARK: - Service
 
 struct LeetCodeAPIService {
+    #if targetEnvironment(simulator)
     static let baseURL = "http://127.0.0.1:8000"
+    #else
+    static let baseURL = "http://192.168.0.165:8000"
+    #endif
 
     private static let session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -180,6 +184,11 @@ struct LeetCodeAPIService {
         return try JSONDecoder().decode([ProblemLog].self, from: data)
     }
 
+    static func fetchLogs(userID: String) async throws -> [ProblemLog] {
+        let data = try await get(url: try url("/logs/\(userID)"))
+        return try JSONDecoder().decode([ProblemLog].self, from: data)
+    }
+
     static func updateLog(id: Int, outcome: String, source: String?, comment: String?, tags: [String]) async throws -> ProblemLog {
         guard let url = URL(string: "\(baseURL)/logs/\(id)") else {
             throw LeetCodeAPIError.networkError("Bad URL")
@@ -224,9 +233,9 @@ struct LeetCodeAPIService {
         return try JSONDecoder().decode(ProblemLog.self, from: data)
     }
 
-    static func fetchFavorites(userID: String) async throws -> [FavoriteProblem] {
+    static func fetchFavorites(userID: String) async throws -> [LoggedProblem] {
         let data = try await get(url: try url("/favorites/\(userID)"))
-        return try JSONDecoder().decode([FavoriteProblem].self, from: data)
+        return try JSONDecoder().decode([LoggedProblem].self, from: data)
     }
 
     static func fetchIsFavorite(userID: String, problemID: String) async throws -> Bool {

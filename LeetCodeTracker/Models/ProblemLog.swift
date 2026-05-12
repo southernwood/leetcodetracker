@@ -1,6 +1,6 @@
 import Foundation
 
-struct ProblemLog: Identifiable, Decodable {
+struct ProblemLog: Identifiable, Codable {
     let id: Int
     let problemId: String
     let userId: String

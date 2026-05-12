@@ -5,6 +5,7 @@ class RemoteProblemsViewModel: ObservableObject {
     @Published var problems: [LoggedProblem] = []
     @Published var isLoading = false
     @Published var errorMessage: String? = nil
+    @Published var isOffline = false
 
     let userID = "Lisa"
 
@@ -31,10 +32,18 @@ class RemoteProblemsViewModel: ObservableObject {
             let result = try await LeetCodeAPIService.fetchUserProblems(userID: userID)
             guard !Task.isCancelled else { return }
             problems = result
+            isOffline = false
+            CacheService.save(result, key: CacheService.keyProblems(userID: userID))
         } catch is CancellationError {
             // ignore
         } catch {
-            errorMessage = error.localizedDescription
+            if let cached = CacheService.load([LoggedProblem].self, key: CacheService.keyProblems(userID: userID)), !cached.isEmpty {
+                problems = cached
+                isOffline = true
+                errorMessage = nil
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 

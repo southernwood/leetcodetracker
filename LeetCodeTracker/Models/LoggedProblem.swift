@@ -1,6 +1,6 @@
 import Foundation
 
-struct LoggedProblem: Identifiable, Decodable {
+struct LoggedProblem: Identifiable, Codable {
     let frontendId: String
     let title: String
     let difficulty: String?
@@ -11,7 +11,7 @@ struct LoggedProblem: Identifiable, Decodable {
     let attemptCount: Int
     let mastery: Double
 
-    struct TopicTag: Decodable {
+    struct TopicTag: Codable {
         let name: String
     }
 

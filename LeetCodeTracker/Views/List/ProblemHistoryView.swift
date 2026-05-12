@@ -12,6 +12,9 @@ struct ProblemHistoryView: View {
     @State private var editingLog: ProblemLog? = nil
     @State private var showingAddLog = false
     @State private var isFavorite = false
+    @State private var isOffline = false
+    let network = NetworkMonitor.shared
+    @Environment(\.dismiss) private var dismiss
 
     private let userID = "Lisa"
     private var difficultyEnum: Difficulty? { difficulty.flatMap { Difficulty(rawValue: $0) } }
@@ -54,20 +57,34 @@ struct ProblemHistoryView: View {
         }
         .navigationTitle("#\(problemId) \(title)")
         .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(true)
         .toolbar {
+            ToolbarItem(placement: .navigationBarLeading) {
+                Button { dismiss() } label: {
+                    Image("back-arrow-icon")
+                        .resizable().scaledToFit()
+                        .frame(width: 32, height: 32)
+                        .shadow(color: .white, radius: 6, x: 0, y: 0)
+                }
+            }
             ToolbarItem(placement: .navigationBarTrailing) {
-                HStack(spacing: 4) {
+                HStack(spacing: 0) {
                     Button {
                         Task { await toggleFavorite() }
                     } label: {
-                        Image(systemName: isFavorite ? "heart.fill" : "heart")
-                            .foregroundColor(isFavorite ? .red : .secondary)
+                        Image(isFavorite ? "heart-fill-icon" : "heart-icon")
+                            .resizable().scaledToFit()
+                            .frame(width: 40, height: 40)
                     }
+                    .disabled(isOffline || !network.isConnected)
                     Button {
                         showingAddLog = true
                     } label: {
-                        Image(systemName: "plus")
+                        Image("plus-icon")
+                            .resizable().scaledToFit()
+                            .frame(width: 48, height: 48)
                     }
+                    .disabled(isOffline || !network.isConnected)
                 }
             }
         }
@@ -91,34 +108,50 @@ struct ProblemHistoryView: View {
     private var list: some View {
         List {
             Section {
-                HStack {
-                    if let diff = difficultyEnum {
-                        DifficultyBadge(difficulty: diff)
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(alignment: .center) {
+                        if !logs.isEmpty {
+                            HStack(spacing: 6) {
+                                GradeBadge(mastery: computedMastery)
+                                Text("\(Int(computedMastery * 100))%")
+                                    .font(.subheadline).fontWeight(.semibold)
+                                    .foregroundColor(Theme.accent)
+                            }
+                        }
+                        Spacer()
+                        if let diff = difficultyEnum {
+                            DifficultyBadge(difficulty: diff)
+                        }
+                        Text("\(logs.count) attempt\(logs.count == 1 ? "" : "s")")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
                     }
-                    Spacer()
-                    Text("\(logs.count) attempt\(logs.count == 1 ? "" : "s")")
-                        .font(.subheadline)
-                        .foregroundColor(.secondary)
-                }
-                if !tags.isEmpty {
-                    TagsScrollView(tags: tags).padding(.vertical, 2)
-                }
-                if !logs.isEmpty {
-                    HStack(spacing: 10) {
-                        GradeBadge(mastery: computedMastery)
-                        MasteryBar(mastery: computedMastery)
+                    if !tags.isEmpty {
+                        DashedDivider()
+                        TagsScrollView(tags: tags)
                     }
-                    .padding(.vertical, 2)
                 }
+                .padding(.vertical, 8)
+                .listRowBackground(Theme.muted)
+                .listRowSeparator(.hidden)
+            }
+
+            if isOffline {
+                HStack { Spacer(); OfflineBanner(); Spacer() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
             }
 
             Section("History") {
                 if logs.isEmpty {
                     Text("No attempts recorded.").foregroundColor(.secondary)
+                        .listRowBackground(Theme.muted)
                 } else {
                     ForEach(logs) { log in
                         LogEntryRow(log: log)
-                            .contentShape(Rectangle())
+                            .padding(12)
+                            .background(Theme.muted, in: RoundedRectangle(cornerRadius: 14))
+                            .contentShape(RoundedRectangle(cornerRadius: 14))
                             .onTapGesture { editingLog = log }
                             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                                 Button(role: .destructive) {
@@ -126,12 +159,18 @@ struct ProblemHistoryView: View {
                                 } label: {
                                     Label("Delete", systemImage: "trash")
                                 }
+                                .disabled(isOffline || !network.isConnected)
                             }
+                            .listRowBackground(Color.clear)
+                            .listRowSeparator(.hidden)
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
                     }
                 }
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Image("bg-pattern").resizable(resizingMode: .tile).ignoresSafeArea())
     }
 
     // MARK: - Actions
@@ -140,12 +179,21 @@ struct ProblemHistoryView: View {
         isLoading = true
         errorMessage = nil
         do {
-            logs = try await LeetCodeAPIService.fetchProblemHistory(
+            let result = try await LeetCodeAPIService.fetchProblemHistory(
                 userID: userID,
                 problemID: problemId
             )
+            logs = result
+            isOffline = false
+            CacheService.save(result, key: CacheService.keyHistory(userID: userID, problemID: problemId))
         } catch {
-            errorMessage = error.localizedDescription
+            if let cached = CacheService.load([ProblemLog].self, key: CacheService.keyHistory(userID: userID, problemID: problemId)) {
+                logs = cached
+                isOffline = true
+                errorMessage = nil
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
         isLoading = false
     }
@@ -194,29 +242,34 @@ struct LogEntryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(alignment: .center) {
                 if let outcome = log.outcomeEnum {
-                    Label(outcome.rawValue, systemImage: outcome.icon)
-                        .font(.subheadline).fontWeight(.semibold)
-                        .foregroundColor(outcome.color)
+                    Label {
+                        Text(outcome.rawValue)
+                            .font(.title3).fontWeight(.semibold)
+                            .foregroundColor(outcome.color)
+                    } icon: {
+                        Image(outcome.icon)
+                            .resizable()
+                            .scaledToFit()
+                            .frame(width: 32, height: 32)
+                    }
                 }
                 Spacer()
-                HStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    if let source = log.sourceEnum {
+                        Image(source.icon)
+                            .resizable().scaledToFit()
+                            .frame(width: 24, height: 24)
+                    }
                     Text(dateText)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2)
+                        .font(.caption)
                         .foregroundColor(.secondary)
                 }
-                .font(.caption)
-                .foregroundColor(.secondary)
-            }
-
-            if let source = log.sourceEnum {
-                Label(source.rawValue, systemImage: source.icon)
-                    .font(.caption).foregroundColor(.secondary)
             }
 
             if !log.tags.isEmpty {
+                DashedDivider()
                 TagsScrollView(tags: log.tags)
             }
 

@@ -2,9 +2,10 @@ import Foundation
 
 @MainActor
 class FavoritesViewModel: ObservableObject {
-    @Published var problems: [FavoriteProblem] = []
+    @Published var problems: [LoggedProblem] = []
     @Published var isLoading = false
     @Published var errorMessage: String? = nil
+    @Published var isOffline = false
 
     let userID = "Lisa"
     private var loadTask: Task<Void, Never>?
@@ -19,7 +20,7 @@ class FavoritesViewModel: ObservableObject {
     func remove(problemID: String) async {
         do {
             try await LeetCodeAPIService.removeFavorite(userID: userID, problemID: problemID)
-            problems.removeAll { $0.problemId == problemID }
+            problems.removeAll { $0.frontendId == problemID }
         } catch {
             errorMessage = error.localizedDescription
         }
@@ -31,9 +32,17 @@ class FavoritesViewModel: ObservableObject {
         errorMessage = nil
         do {
             problems = try await LeetCodeAPIService.fetchFavorites(userID: userID)
+            isOffline = false
+            CacheService.save(problems, key: CacheService.keyFavorites(userID: userID))
         } catch is CancellationError {
         } catch {
-            errorMessage = error.localizedDescription
+            if let cached = CacheService.load([LoggedProblem].self, key: CacheService.keyFavorites(userID: userID)), !cached.isEmpty {
+                problems = cached
+                isOffline = true
+                errorMessage = nil
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

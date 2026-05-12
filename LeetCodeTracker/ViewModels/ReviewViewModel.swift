@@ -5,6 +5,7 @@ class ReviewViewModel: ObservableObject {
     @Published var problems: [ReviewProblem] = []
     @Published var isLoading = false
     @Published var errorMessage: String? = nil
+    @Published var isOffline = false
 
     let userID = "Lisa"
     private var loadTask: Task<Void, Never>?
@@ -56,9 +57,17 @@ class ReviewViewModel: ObservableObject {
         errorMessage = nil
         do {
             problems = try await LeetCodeAPIService.fetchReviewProblems(userID: userID)
+            isOffline = false
+            CacheService.save(problems, key: CacheService.keyReview(userID: userID))
         } catch is CancellationError {
         } catch {
-            errorMessage = error.localizedDescription
+            if let cached = CacheService.load([ReviewProblem].self, key: CacheService.keyReview(userID: userID)), !cached.isEmpty {
+                problems = cached
+                isOffline = true
+                errorMessage = nil
+            } else {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 }

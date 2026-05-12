@@ -15,44 +15,41 @@ struct ProblemRowView: View {
             // Title row
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("#\(problem.frontendId)")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                    HStack(spacing: 6) {
+                        Text("#\(problem.frontendId)")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                        GradeBadge(mastery: problem.mastery)
+                    }
                     Text(problem.title)
                         .font(.headline)
                         .lineLimit(2)
                 }
                 Spacer()
-                HStack(spacing: 5) {
-                    if let outcome = problem.outcomeEnum {
-                        Image(systemName: outcome.icon)
-                            .font(.caption).fontWeight(.medium)
-                            .foregroundColor(outcome.color)
-                    }
-                    if let diff = problem.difficultyEnum {
-                        DifficultyBadge(difficulty: diff)
-                    }
+                if let diff = problem.difficultyEnum {
+                    DifficultyBadge(difficulty: diff)
                 }
             }
 
-            // Grade · source · count · last date
-            HStack(spacing: 8) {
-                GradeBadge(mastery: problem.mastery)
+            DashedDivider()
 
-                Spacer()
-
-                if let source = problem.lastSourceEnum {
-                    HStack(spacing: 3) {
-                        Image(systemName: source.icon)
-                        Text(source.shortName)
-                    }
-                    .font(.caption).foregroundColor(.secondary)
+            // Outcome (left) · source · count · time (right)
+            HStack(alignment: .bottom, spacing: 8) {
+                if let outcome = problem.outcomeEnum {
+                    Image(outcome.icon)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 34, height: 34)
                 }
-
+                Spacer()
+                if let source = problem.lastSourceEnum {
+                    Image(source.icon)
+                        .resizable().scaledToFit()
+                        .frame(width: 28, height: 28)
+                }
                 Text("\(problem.attemptCount)×")
                     .font(.caption).foregroundColor(.secondary)
                     .monospacedDigit()
-
                 HStack(spacing: 3) {
                     Image(systemName: "clock").font(.caption2)
                     Text(lastAttemptText).font(.caption)

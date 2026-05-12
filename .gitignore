@@ -1,0 +1,20 @@
+# Environment variables — never commit secrets
+.env
+api/.env
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+venv/
+
+# Xcode
+*.xcuserstate
+xcuserdata/
+DerivedData/
+*.moved-aside
+*.orig
+
+# macOS
+.DS_Store

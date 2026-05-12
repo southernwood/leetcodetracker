@@ -2,6 +2,7 @@ import SwiftUI
 
 struct FavoritesView: View {
     @StateObject private var vm = FavoritesViewModel()
+    let network = NetworkMonitor.shared
 
     var body: some View {
         NavigationStack {
@@ -17,6 +18,7 @@ struct FavoritesView: View {
                 }
             }
             .navigationTitle("Favorites")
+            .navigationBarTitleDisplayMode(.inline)
             .onAppear { vm.load() }
             .refreshable { await vm.loadAsync() }
         }
@@ -24,41 +26,59 @@ struct FavoritesView: View {
 
     private var list: some View {
         List {
+            if vm.isOffline {
+                HStack { Spacer(); OfflineBanner(); Spacer() }
+                    .listRowBackground(Color.clear)
+                    .listRowSeparator(.hidden)
+            }
             ForEach(vm.problems) { problem in
-                NavigationLink {
-                    ProblemHistoryView(
-                        problemId: problem.problemId,
-                        title: problem.title,
-                        difficulty: problem.difficulty,
-                        tags: problem.tags
-                    )
-                } label: {
-                    FavoriteRowView(problem: problem)
+                ZStack {
+                    NavigationLink {
+                        ProblemHistoryView(
+                            problemId: problem.frontendId,
+                            title: problem.title,
+                            difficulty: problem.difficulty,
+                            tags: problem.tags
+                        )
+                    } label: { EmptyView() }
+                        .opacity(0)
+
+                    ProblemRowView(problem: problem)
+                        .padding(12)
+                        .background(Theme.muted, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
-                        Task { await vm.remove(problemID: problem.problemId) }
+                        Task { await vm.remove(problemID: problem.frontendId) }
                     } label: {
-                        Label("Unfavorite", systemImage: "heart.slash")
+                        Label { Text("Unfavorite") } icon: {
+                            Image("heart-slash-icon")
+                                .resizable().scaledToFit()
+                                .frame(width: 24, height: 24)
+                        }
                     }
+                    .disabled(vm.isOffline || !network.isConnected)
                 }
+                .listRowBackground(Color.clear)
+                .listRowSeparator(.hidden)
+                .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 16))
             }
         }
         .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(Image("bg-pattern").resizable(resizingMode: .tile).ignoresSafeArea())
     }
 
     private var emptyState: some View {
-        VStack(spacing: 16) {
-            Image(systemName: "heart.slash")
-                .font(.system(size: 60))
-                .foregroundColor(.secondary)
-            Text("No Favorites Yet")
-                .font(.title2).fontWeight(.semibold)
-            Text("Tap the heart icon on any problem\nto add it here.")
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
+        ZStack {
+            Image("bg-pattern")
+                .resizable(resizingMode: .tile)
+                .ignoresSafeArea()
+            Image("empty-state")
+                .resizable()
+                .scaledToFit()
+                .padding(32)
         }
-        .padding()
     }
 
     private func errorState(message: String) -> some View {
@@ -75,27 +95,5 @@ struct FavoritesView: View {
                 .buttonStyle(.borderedProminent)
         }
         .padding()
-    }
-}
-
-// MARK: - Row
-
-struct FavoriteRowView: View {
-    let problem: FavoriteProblem
-
-    var body: some View {
-        HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text("#\(problem.problemId)")
-                    .font(.caption).foregroundColor(.secondary)
-                Text(problem.title)
-                    .font(.headline).lineLimit(2)
-            }
-            Spacer()
-            if let diff = problem.difficultyEnum {
-                DifficultyBadge(difficulty: diff)
-            }
-        }
-        .padding(.vertical, 4)
     }
 }
